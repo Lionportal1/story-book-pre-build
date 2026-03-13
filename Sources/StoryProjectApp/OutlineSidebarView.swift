@@ -1,0 +1,171 @@
+import StoryCore
+import SwiftUI
+
+struct OutlineSidebarView: View {
+    @ObservedObject var document: StoryProjectDocument
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 8) {
+                sectionHeader(title: "Chapters") {
+                    document.addChapter()
+                }
+
+                List {
+                    ForEach(document.orderedChapters) { chapter in
+                        ChapterRow(
+                            chapter: chapter,
+                            isSelected: document.selectedChapterID == chapter.id,
+                            sceneCount: document.orderedScenes(in: chapter.id).count,
+                            onSelect: { document.selectChapter(chapter.id) },
+                            onRename: { document.renameChapter(chapter.id, title: $0) },
+                            onDelete: { document.deleteChapter(chapter.id) }
+                        )
+                    }
+                    .onMove(perform: document.moveChapters)
+                }
+                .listStyle(.plain)
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 8) {
+                sectionHeader(title: "Scenes") {
+                    if let chapterID = document.selectedChapter()?.id {
+                        document.addScene(to: chapterID)
+                    }
+                }
+
+                if let chapter = document.selectedChapter() {
+                    List {
+                        ForEach(document.orderedScenes(in: chapter.id)) { scene in
+                            SceneRow(
+                                scene: scene,
+                                isSelected: document.selectedSceneID == scene.id,
+                                onSelect: { document.selectScene(scene.id) },
+                                onRename: { document.renameScene(scene.id, title: $0) },
+                                onDelete: { document.deleteScene(scene.id) }
+                            )
+                        }
+                        .onMove { offsets, destination in
+                            document.moveScenes(in: chapter.id, fromOffsets: offsets, toOffset: destination)
+                        }
+                    }
+                    .listStyle(.plain)
+                } else {
+                    emptyState("Add a chapter to start outlining scenes.")
+                }
+            }
+        }
+        .padding(16)
+        .background(Color(nsColor: .underPageBackgroundColor))
+    }
+
+    private func sectionHeader(title: String, action: @escaping () -> Void) -> some View {
+        HStack {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            Spacer()
+
+            Button(action: action) {
+                Image(systemName: "plus")
+            }
+            .buttonStyle(.borderless)
+        }
+    }
+
+    private func emptyState(_ message: String) -> some View {
+        Text(message)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(.top, 8)
+    }
+}
+
+private struct ChapterRow: View {
+    let chapter: Chapter
+    let isSelected: Bool
+    let sceneCount: Int
+    let onSelect: @Sendable () -> Void
+    let onRename: @Sendable (String) -> Void
+    let onDelete: @Sendable () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                TextField("Chapter title", text: Binding(
+                    get: { chapter.title },
+                    set: { onRename($0) }
+                ))
+                .textFieldStyle(.plain)
+                .font(.body.weight(isSelected ? .semibold : .regular))
+
+                Text(sceneCount == 1 ? "1 scene" : "\(sceneCount) scenes")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer()
+
+            Button(action: onDelete) {
+                Image(systemName: "trash")
+            }
+            .buttonStyle(.borderless)
+        }
+        .padding(.vertical, 6)
+        .padding(.horizontal, 8)
+        .background(isSelected ? Color.accentColor.opacity(0.12) : .clear)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onSelect)
+    }
+}
+
+private struct SceneRow: View {
+    let scene: StoryCore.Scene
+    let isSelected: Bool
+    let onSelect: @Sendable () -> Void
+    let onRename: @Sendable (String) -> Void
+    let onDelete: @Sendable () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Circle()
+                .fill(statusColor)
+                .frame(width: 8, height: 8)
+
+            TextField("Scene title", text: Binding(
+                get: { scene.title },
+                set: { onRename($0) }
+            ))
+            .textFieldStyle(.plain)
+
+            Spacer()
+
+            Button(action: onDelete) {
+                Image(systemName: "trash")
+            }
+            .buttonStyle(.borderless)
+        }
+        .padding(.vertical, 6)
+        .padding(.horizontal, 8)
+        .background(isSelected ? Color.accentColor.opacity(0.12) : .clear)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onSelect)
+    }
+
+    private var statusColor: Color {
+        switch scene.status {
+        case .drafting:
+            Color.orange
+        case .revising:
+            Color.blue
+        case .done:
+            Color.green
+        }
+    }
+}

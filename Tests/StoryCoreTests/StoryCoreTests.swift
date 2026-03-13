@@ -1,0 +1,116 @@
+import AppKit
+import XCTest
+@testable import StoryCore
+
+@MainActor
+final class StoryCoreTests: XCTestCase {
+    func testNewDocumentStartsWithSingleChapterAndScene() {
+        let document = StoryProjectDocument()
+
+        XCTAssertEqual(document.orderedChapters.count, 1)
+        XCTAssertEqual(document.project.scenes.count, 1)
+        XCTAssertEqual(document.selectedChapter()?.title, "Chapter 1")
+        XCTAssertEqual(document.selectedScene()?.title, "Scene 1")
+    }
+
+    func testPackageRoundTripPreservesStructureCommentsAndRichText() throws {
+        var project = StoryProject.starterProject(title: "Northbound")
+        let chapter = Chapter(title: "Chapter 2", order: 1)
+        let scene = Scene(chapterId: chapter.id, title: "Scene 1", order: 0, status: .revising)
+        project.chapters.append(chapter)
+        project.scenes.append(scene)
+        project.comments.append(SceneComment(sceneId: scene.id, body: "Tighten the midpoint reveal"))
+        project.setBody(sampleBody("Opening line", boldRange: NSRange(location: 0, length: 7)), for: scene.id)
+
+        let snapshot = try project.makeSnapshot()
+        let codec = StoryProjectCodec()
+        let wrapper = try codec.fileWrapper(for: snapshot)
+        let loadedSnapshot = try codec.snapshot(from: wrapper)
+        let loadedProject = try StoryProject(snapshot: loadedSnapshot)
+
+        XCTAssertEqual(loadedProject.title, "Northbound")
+        XCTAssertEqual(loadedProject.orderedChapters.map(\.title), ["Chapter 1", "Chapter 2"])
+        XCTAssertEqual(loadedProject.orderedScenes(in: chapter.id).first?.status, .revising)
+        XCTAssertEqual(loadedProject.comments.first?.body, "Tighten the midpoint reveal")
+        XCTAssertEqual(loadedProject.body(for: scene.id).string, "Opening line")
+    }
+
+    func testDocumentMutationsMaintainOrderSelectionAndComments() {
+        let document = StoryProjectDocument()
+        document.addChapter()
+
+        let newChapterID = tryUnwrap(document.orderedChapters.last?.id)
+        document.selectChapter(newChapterID)
+        document.addScene(to: newChapterID)
+        document.addScene(to: newChapterID)
+
+        let scenesBeforeMove = document.orderedScenes(in: newChapterID)
+        XCTAssertEqual(scenesBeforeMove.count, 3)
+
+        document.moveScenes(in: newChapterID, fromOffsets: IndexSet(integer: 2), toOffset: 0)
+        let scenesAfterMove = document.orderedScenes(in: newChapterID)
+        XCTAssertEqual(scenesAfterMove.first?.title, "Scene 3")
+
+        let selectedSceneID = tryUnwrap(scenesAfterMove.first?.id)
+        document.selectScene(selectedSceneID)
+        document.addComment(to: selectedSceneID, body: "Check pacing.")
+        XCTAssertEqual(document.comments(for: selectedSceneID).count, 1)
+
+        document.deleteScene(selectedSceneID)
+        XCTAssertFalse(document.project.scenes.contains(where: { $0.id == selectedSceneID }))
+    }
+
+    func testDocxExportCreatesWordDocumentThatRoundTripsToPlainText() throws {
+        var project = StoryProject.starterProject(title: "Harbor Lights")
+        if let starterSceneID = project.scenes.first?.id {
+            project.setBody(sampleBody("The harbor was silent."), for: starterSceneID)
+        }
+
+        let snapshot = try project.makeSnapshot()
+        let exportService = DocxExportService()
+        let tempDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDirectory, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.removeItem(at: tempDirectory)
+        }
+
+        let docxURL = tempDirectory.appendingPathComponent("harbor-lights.docx")
+        let txtURL = tempDirectory.appendingPathComponent("harbor-lights.txt")
+
+        try exportService.export(snapshot: snapshot, to: docxURL)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: docxURL.path))
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/textutil")
+        process.arguments = [
+            "-convert", "txt",
+            "-output", txtURL.path,
+            docxURL.path
+        ]
+
+        try process.run()
+        process.waitUntilExit()
+
+        XCTAssertEqual(process.terminationStatus, 0)
+        let text = try String(contentsOf: txtURL)
+        XCTAssertTrue(text.contains("Harbor Lights"))
+        XCTAssertTrue(text.contains("Chapter 1"))
+        XCTAssertTrue(text.contains("The harbor was silent."))
+    }
+
+    private func sampleBody(_ string: String, boldRange: NSRange? = nil) -> NSAttributedString {
+        let attributed = NSMutableAttributedString(string: string, attributes: StoryProject.defaultTypingAttributes())
+        if let boldRange {
+            attributed.addAttribute(.font, value: NSFont.boldSystemFont(ofSize: 15), range: boldRange)
+        }
+        return attributed
+    }
+
+    private func tryUnwrap<T>(_ value: T?) -> T {
+        guard let value else {
+            XCTFail("Expected value to be present")
+            fatalError("Missing test value")
+        }
+        return value
+    }
+}

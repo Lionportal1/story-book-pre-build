@@ -1,0 +1,279 @@
+import Foundation
+import SwiftUI
+import UniformTypeIdentifiers
+
+public final class StoryProjectDocument: ReferenceFileDocument, ObservableObject, @unchecked Sendable {
+    public typealias Snapshot = StoryProjectSnapshot
+
+    public static var readableContentTypes: [UTType] {
+        [.storyProject]
+    }
+
+    @Published public private(set) var project: StoryProject
+    @Published public var selectedChapterID: UUID?
+    @Published public var selectedSceneID: UUID?
+
+    private let codec = StoryProjectCodec()
+
+    public init() {
+        let starter = StoryProject.starterProject()
+        project = starter
+        selectedChapterID = starter.orderedChapters.first?.id
+        selectedSceneID = starter.scenes.first?.id
+    }
+
+    public required init(configuration: ReadConfiguration) throws {
+        let snapshot = try codec.snapshot(from: configuration.file)
+        let loadedProject = try StoryProject(snapshot: snapshot)
+        project = loadedProject
+        selectedChapterID = loadedProject.orderedChapters.first?.id
+        selectedSceneID = loadedProject.scenes.first?.id
+    }
+
+    public func snapshot(contentType: UTType) throws -> StoryProjectSnapshot {
+        try project.makeSnapshot()
+    }
+
+    public func fileWrapper(snapshot: StoryProjectSnapshot, configuration: WriteConfiguration) throws -> FileWrapper {
+        try codec.fileWrapper(for: snapshot)
+    }
+
+    public var orderedChapters: [Chapter] {
+        project.orderedChapters
+    }
+
+    public func selectedChapter() -> Chapter? {
+        if let selectedChapterID, let chapter = project.chapter(with: selectedChapterID) {
+            return chapter
+        }
+        return orderedChapters.first
+    }
+
+    public func selectedScene() -> Scene? {
+        if let selectedSceneID, let scene = project.scene(with: selectedSceneID) {
+            return scene
+        }
+        guard let selectedChapterID else {
+            return project.scenes.first
+        }
+        return project.orderedScenes(in: selectedChapterID).first
+    }
+
+    public func orderedScenes(in chapterID: UUID) -> [Scene] {
+        project.orderedScenes(in: chapterID)
+    }
+
+    public func body(for sceneID: UUID) -> NSAttributedString {
+        project.body(for: sceneID)
+    }
+
+    public func comments(for sceneID: UUID) -> [SceneComment] {
+        project.comments
+            .filter { $0.sceneId == sceneID }
+            .sorted { lhs, rhs in
+                if lhs.isResolved != rhs.isResolved {
+                    return lhs.isResolved == false
+                }
+                return lhs.createdAt < rhs.createdAt
+            }
+    }
+
+    public func selectChapter(_ chapterID: UUID) {
+        selectedChapterID = chapterID
+        if project.orderedScenes(in: chapterID).contains(where: { $0.id == selectedSceneID }) {
+            return
+        }
+        selectedSceneID = project.orderedScenes(in: chapterID).first?.id
+    }
+
+    public func selectScene(_ sceneID: UUID) {
+        selectedSceneID = sceneID
+        selectedChapterID = project.scene(with: sceneID)?.chapterId
+    }
+
+    public func updateProjectTitle(_ title: String) {
+        mutate { updated in
+            updated.title = title
+            updated.ensureConsistency()
+        }
+    }
+
+    public func addChapter() {
+        mutate { updated in
+            let chapter = Chapter(
+                title: "Chapter \(updated.chapters.count + 1)",
+                order: updated.chapters.count
+            )
+            let scene = Scene(chapterId: chapter.id, title: "Scene 1", order: 0)
+            updated.chapters.append(chapter)
+            updated.scenes.append(scene)
+            updated.sceneBodies[scene.id] = StoryProject.defaultSceneBody()
+            updated.ensureConsistency()
+            selectedChapterID = chapter.id
+            selectedSceneID = scene.id
+        }
+    }
+
+    public func renameChapter(_ chapterID: UUID, title: String) {
+        mutate { updated in
+            guard let index = updated.chapters.firstIndex(where: { $0.id == chapterID }) else {
+                return
+            }
+            updated.chapters[index].title = title.isEmpty ? "Untitled Chapter" : title
+        }
+    }
+
+    public func deleteChapter(_ chapterID: UUID) {
+        mutate { updated in
+            guard updated.chapters.count > 1 else {
+                return
+            }
+
+            let sceneIDs = Set(updated.scenes.filter { $0.chapterId == chapterID }.map(\.id))
+            updated.chapters.removeAll { $0.id == chapterID }
+            updated.scenes.removeAll { $0.chapterId == chapterID }
+            updated.comments.removeAll { sceneIDs.contains($0.sceneId) }
+            updated.sceneBodies = updated.sceneBodies.filter { !sceneIDs.contains($0.key) }
+            updated.ensureConsistency()
+        }
+    }
+
+    public func moveChapters(fromOffsets offsets: IndexSet, toOffset destination: Int) {
+        mutate { updated in
+            var chapters = updated.orderedChapters
+            chapters.move(fromOffsets: offsets, toOffset: destination)
+            for index in chapters.indices {
+                chapters[index].order = index
+            }
+            updated.chapters = chapters
+        }
+    }
+
+    public func addScene(to chapterID: UUID) {
+        mutate { updated in
+            let nextOrder = updated.orderedScenes(in: chapterID).count
+            let scene = Scene(chapterId: chapterID, title: "Scene \(nextOrder + 1)", order: nextOrder)
+            updated.scenes.append(scene)
+            updated.sceneBodies[scene.id] = StoryProject.defaultSceneBody()
+            updated.ensureConsistency()
+            selectedChapterID = chapterID
+            selectedSceneID = scene.id
+        }
+    }
+
+    public func renameScene(_ sceneID: UUID, title: String) {
+        mutate { updated in
+            guard let index = updated.scenes.firstIndex(where: { $0.id == sceneID }) else {
+                return
+            }
+            updated.scenes[index].title = title.isEmpty ? "Untitled Scene" : title
+        }
+    }
+
+    public func deleteScene(_ sceneID: UUID) {
+        mutate { updated in
+            updated.scenes.removeAll { $0.id == sceneID }
+            updated.comments.removeAll { $0.sceneId == sceneID }
+            updated.sceneBodies.removeValue(forKey: sceneID)
+            updated.ensureConsistency()
+        }
+    }
+
+    public func moveScenes(in chapterID: UUID, fromOffsets offsets: IndexSet, toOffset destination: Int) {
+        mutate { updated in
+            var chapterScenes = updated.orderedScenes(in: chapterID)
+            chapterScenes.move(fromOffsets: offsets, toOffset: destination)
+            for index in chapterScenes.indices {
+                chapterScenes[index].order = index
+            }
+
+            for scene in chapterScenes {
+                if let existingIndex = updated.scenes.firstIndex(where: { $0.id == scene.id }) {
+                    updated.scenes[existingIndex] = scene
+                }
+            }
+        }
+    }
+
+    public func updateSceneStatus(_ sceneID: UUID, status: SceneStatus) {
+        mutate { updated in
+            guard let index = updated.scenes.firstIndex(where: { $0.id == sceneID }) else {
+                return
+            }
+            updated.scenes[index].status = status
+        }
+    }
+
+    public func updateSceneBody(_ body: NSAttributedString, for sceneID: UUID) {
+        mutate { updated in
+            updated.setBody(body, for: sceneID)
+        }
+    }
+
+    public func addComment(to sceneID: UUID, body: String) {
+        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return
+        }
+
+        mutate { updated in
+            updated.comments.append(SceneComment(sceneId: sceneID, body: trimmed))
+        }
+    }
+
+    public func toggleCommentResolved(_ commentID: UUID) {
+        mutate { updated in
+            guard let index = updated.comments.firstIndex(where: { $0.id == commentID }) else {
+                return
+            }
+            updated.comments[index].isResolved.toggle()
+        }
+    }
+
+    public func deleteComment(_ commentID: UUID) {
+        mutate { updated in
+            updated.comments.removeAll { $0.id == commentID }
+        }
+    }
+
+    private func mutate(_ update: (inout StoryProject) -> Void) {
+        var updated = project
+        update(&updated)
+        updated.ensureConsistency()
+        project = updated
+        reconcileSelection()
+    }
+
+    private func reconcileSelection() {
+        if let selectedSceneID, let scene = project.scene(with: selectedSceneID) {
+            selectedChapterID = scene.chapterId
+            return
+        }
+
+        if let selectedChapterID, let firstScene = project.orderedScenes(in: selectedChapterID).first {
+            self.selectedSceneID = firstScene.id
+            return
+        }
+
+        if let firstChapter = project.orderedChapters.first {
+            selectedChapterID = firstChapter.id
+            selectedSceneID = project.orderedScenes(in: firstChapter.id).first?.id
+            return
+        }
+
+        selectedChapterID = nil
+        selectedSceneID = nil
+    }
+}
+
+private extension Array {
+    mutating func move(fromOffsets source: IndexSet, toOffset destination: Int) {
+        let elements = source.map { self[$0] }
+        for index in source.sorted(by: >) {
+            remove(at: index)
+        }
+
+        let adjustedDestination = destination - source.filter { $0 < destination }.count
+        insert(contentsOf: elements, at: adjustedDestination)
+    }
+}
