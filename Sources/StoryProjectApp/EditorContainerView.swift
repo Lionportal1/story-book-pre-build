@@ -28,6 +28,7 @@ struct EditorContainerView: View {
             }
         }
         .background(Color(nsColor: .windowBackgroundColor))
+        .focusedSceneObject(richTextContext)
         .alert(
             "Action Failed",
             isPresented: Binding(
@@ -73,6 +74,18 @@ struct EditorContainerView: View {
                     .padding(.trailing, 8)
             }
 
+            if document.selectedScene() != nil {
+                Menu {
+                    Button("Duplicate Scene", action: duplicateSelectedScene)
+
+                    Button("Split Scene", action: splitSelectedScene)
+                        .disabled(canSplitSelectedScene == false)
+                } label: {
+                    Label("Scene Actions", systemImage: "square.on.square")
+                }
+                .buttonStyle(.bordered)
+            }
+
             HStack(spacing: 8) {
                 Button(action: { document.selectPreviousScene() }) {
                     Image(systemName: "chevron.left")
@@ -105,6 +118,13 @@ struct EditorContainerView: View {
         .background(Color(nsColor: .controlBackgroundColor))
     }
 
+    private var canSplitSelectedScene: Bool {
+        guard let scene = document.selectedScene() else {
+            return false
+        }
+        return document.canSplitScene(scene.id, at: richTextContext.selectedRange.location)
+    }
+
     private func exportDocument() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.docxDocument]
@@ -121,5 +141,28 @@ struct EditorContainerView: View {
         } catch {
             activeErrorMessage = error.localizedDescription
         }
+    }
+
+    private func duplicateSelectedScene() {
+        guard let scene = document.selectedScene(),
+              let newSceneID = document.duplicateScene(scene.id) else {
+            return
+        }
+
+        let selection = NSRange(location: document.body(for: newSceneID).length, length: 0)
+        richTextContext.requestSelection(selection)
+    }
+
+    private func splitSelectedScene() {
+        guard let scene = document.selectedScene() else {
+            return
+        }
+
+        let splitLocation = richTextContext.selectedRange.location
+        guard let _ = document.splitScene(scene.id, at: splitLocation) else {
+            return
+        }
+
+        richTextContext.requestSelection(NSRange(location: 0, length: 0))
     }
 }

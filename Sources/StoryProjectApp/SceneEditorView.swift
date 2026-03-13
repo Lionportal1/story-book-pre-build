@@ -21,6 +21,7 @@ struct SceneEditorView: View {
                         ),
                         context: richTextContext
                     )
+                    .id(scene.id)
                 }
             } else {
                 ContentUnavailableView(

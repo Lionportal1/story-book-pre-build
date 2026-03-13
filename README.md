@@ -10,6 +10,7 @@ Story Project is a macOS-first, local-first writing app for novelists. The curre
 - Rich text drafting backed by `NSTextView`
 - Scene revision statuses and private scene comments
 - Toolbar and keyboard-command scene navigation for long manuscripts
+- Scene duplication and split-at-caret workflow for drafting revisions
 - Outline filtering for faster chapter and scene lookup in longer drafts
 - Autosave through SwiftUI document architecture
 - `.docx` export via macOS `textutil`
@@ -24,9 +25,7 @@ Story Project is a macOS-first, local-first writing app for novelists. The curre
 
 - macOS 14 or newer
 - Swift 6 toolchain
-- Full Xcode is recommended for running the GUI app interactively
-
-The current machine only has Command Line Tools installed. `swift build` and `swift test` should work, but a full Xcode install is needed for the normal macOS app workflow.
+- Full Xcode for running the GUI app interactively
 
 ## Development
 

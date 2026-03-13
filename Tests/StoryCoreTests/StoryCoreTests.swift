@@ -128,6 +128,101 @@ final class StoryCoreTests: XCTestCase {
         XCTAssertEqual(document.filteredScenes(in: firstChapterID, matching: "").count, 1)
     }
 
+    func testDuplicateSceneCreatesDraftCopyAfterSourceAndPreservesRichTextForPersistence() throws {
+        let document = StoryProjectDocument()
+        let sourceChapterID = tryUnwrap(document.selectedChapterID)
+        let sourceSceneID = tryUnwrap(document.selectedSceneID)
+        let sourceBody = sampleBody("Opening beat", boldRange: NSRange(location: 0, length: 7))
+
+        document.renameScene(sourceSceneID, title: "Opening Beat")
+        document.updateSceneStatus(sourceSceneID, status: .done)
+        document.updateSceneBody(sourceBody, for: sourceSceneID)
+        document.addComment(to: sourceSceneID, body: "Keep this note on the original scene.")
+
+        let duplicatedSceneID = tryUnwrap(document.duplicateScene(sourceSceneID))
+        let chapterScenes = document.orderedScenes(in: sourceChapterID)
+        let duplicatedScene = tryUnwrap(document.project.scene(with: duplicatedSceneID))
+
+        XCTAssertEqual(chapterScenes.map(\.id), [sourceSceneID, duplicatedSceneID])
+        XCTAssertEqual(duplicatedScene.chapterId, sourceChapterID)
+        XCTAssertEqual(duplicatedScene.title, "Scene 2")
+        XCTAssertEqual(duplicatedScene.status, .drafting)
+        XCTAssertEqual(document.selectedSceneID, duplicatedSceneID)
+        XCTAssertEqual(document.comments(for: sourceSceneID).count, 1)
+        XCTAssertEqual(document.comments(for: duplicatedSceneID).count, 0)
+        assertRichTextEqual(document.body(for: duplicatedSceneID), sourceBody)
+
+        let snapshot = try document.snapshot(contentType: .storyProject)
+        XCTAssertEqual(snapshot.scenes.map(\.id), [sourceSceneID, duplicatedSceneID])
+
+        let reloadedProject = try StoryProject(snapshot: snapshot)
+        XCTAssertEqual(reloadedProject.orderedScenes(in: sourceChapterID).map(\.id), [sourceSceneID, duplicatedSceneID])
+        assertRichTextEqual(reloadedProject.body(for: duplicatedSceneID), sourceBody)
+    }
+
+    func testSplitSceneMovesSuffixPreservesFormattingAndSelectsNewScene() throws {
+        let document = StoryProjectDocument()
+        let chapterID = tryUnwrap(document.selectedChapterID)
+        let sourceSceneID = tryUnwrap(document.selectedSceneID)
+        let sourceBody = sampleBody("Opening turn", boldRange: NSRange(location: 8, length: 4))
+        let splitLocation = 8
+
+        let expectedPrefix = sourceBody.attributedSubstring(from: NSRange(location: 0, length: splitLocation))
+        let expectedSuffix = sourceBody.attributedSubstring(
+            from: NSRange(location: splitLocation, length: sourceBody.length - splitLocation)
+        )
+
+        document.renameScene(sourceSceneID, title: "Opening Beat")
+        document.updateSceneStatus(sourceSceneID, status: .revising)
+        document.updateSceneBody(sourceBody, for: sourceSceneID)
+        document.addComment(to: sourceSceneID, body: "Comments stay with the source scene.")
+
+        let splitSceneID = tryUnwrap(document.splitScene(sourceSceneID, at: splitLocation))
+        let chapterScenes = document.orderedScenes(in: chapterID)
+        let sourceScene = tryUnwrap(document.project.scene(with: sourceSceneID))
+        let newScene = tryUnwrap(document.project.scene(with: splitSceneID))
+
+        XCTAssertEqual(chapterScenes.map(\.id), [sourceSceneID, splitSceneID])
+        XCTAssertEqual(sourceScene.title, "Opening Beat")
+        XCTAssertEqual(sourceScene.status, .revising)
+        XCTAssertEqual(newScene.chapterId, chapterID)
+        XCTAssertEqual(newScene.title, "Scene 2")
+        XCTAssertEqual(newScene.status, .drafting)
+        XCTAssertEqual(document.selectedSceneID, splitSceneID)
+        XCTAssertEqual(document.comments(for: sourceSceneID).count, 1)
+        XCTAssertEqual(document.comments(for: splitSceneID).count, 0)
+        assertRichTextEqual(document.body(for: sourceSceneID), expectedPrefix)
+        assertRichTextEqual(document.body(for: splitSceneID), expectedSuffix)
+
+        let snapshot = try document.snapshot(contentType: .storyProject)
+        XCTAssertEqual(snapshot.scenes.map(\.id), [sourceSceneID, splitSceneID])
+
+        let reloadedProject = try StoryProject(snapshot: snapshot)
+        assertRichTextEqual(reloadedProject.body(for: sourceSceneID), expectedPrefix)
+        assertRichTextEqual(reloadedProject.body(for: splitSceneID), expectedSuffix)
+    }
+
+    func testSplitSceneRejectsEmptyAndBoundaryLocationsWithoutChangingSelection() {
+        let document = StoryProjectDocument()
+        let sceneID = tryUnwrap(document.selectedSceneID)
+        let initialSceneCount = document.orderedScenesAcrossProject.count
+
+        XCTAssertFalse(document.canSplitScene(sceneID, at: 0))
+        XCTAssertNil(document.splitScene(sceneID, at: 0))
+        XCTAssertEqual(document.orderedScenesAcrossProject.count, initialSceneCount)
+        XCTAssertEqual(document.selectedSceneID, sceneID)
+
+        let body = sampleBody("Draft")
+        document.updateSceneBody(body, for: sceneID)
+
+        XCTAssertFalse(document.canSplitScene(sceneID, at: 0))
+        XCTAssertFalse(document.canSplitScene(sceneID, at: body.length))
+        XCTAssertNil(document.splitScene(sceneID, at: 0))
+        XCTAssertNil(document.splitScene(sceneID, at: body.length))
+        XCTAssertEqual(document.orderedScenesAcrossProject.count, initialSceneCount)
+        XCTAssertEqual(document.selectedSceneID, sceneID)
+    }
+
     func testDocxExportCreatesWordDocumentThatRoundTripsToPlainText() throws {
         var project = StoryProject.starterProject(title: "Harbor Lights")
         if let starterSceneID = project.scenes.first?.id {
@@ -172,6 +267,21 @@ final class StoryCoreTests: XCTestCase {
             attributed.addAttribute(.font, value: NSFont.boldSystemFont(ofSize: 15), range: boldRange)
         }
         return attributed
+    }
+
+    private func assertRichTextEqual(
+        _ lhs: NSAttributedString,
+        _ rhs: NSAttributedString,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        guard let lhsData = try? StoryProject.rtfData(from: lhs),
+              let rhsData = try? StoryProject.rtfData(from: rhs) else {
+            XCTFail("Failed to compare rich text content", file: file, line: line)
+            return
+        }
+
+        XCTAssertEqual(lhsData, rhsData, file: file, line: line)
     }
 
     private func tryUnwrap<T>(_ value: T?) -> T {
