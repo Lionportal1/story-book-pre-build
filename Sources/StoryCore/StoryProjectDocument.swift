@@ -75,6 +75,33 @@ public final class StoryProjectDocument: ReferenceFileDocument, ObservableObject
         project.orderedScenes(in: chapterID)
     }
 
+    public func filteredChapters(matching query: String) -> [Chapter] {
+        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmedQuery.isEmpty == false else {
+            return orderedChapters
+        }
+
+        return orderedChapters.filter { chapter in
+            chapter.title.localizedCaseInsensitiveContains(trimmedQuery) ||
+            orderedScenes(in: chapter.id).contains(where: { $0.title.localizedCaseInsensitiveContains(trimmedQuery) })
+        }
+    }
+
+    public func filteredScenes(in chapterID: UUID, matching query: String) -> [Scene] {
+        let allScenes = orderedScenes(in: chapterID)
+        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmedQuery.isEmpty == false else {
+            return allScenes
+        }
+
+        if let chapter = project.chapter(with: chapterID),
+           chapter.title.localizedCaseInsensitiveContains(trimmedQuery) {
+            return allScenes
+        }
+
+        return allScenes.filter { $0.title.localizedCaseInsensitiveContains(trimmedQuery) }
+    }
+
     public func scenePosition(for sceneID: UUID) -> Int? {
         orderedScenesAcrossProject.firstIndex(where: { $0.id == sceneID }).map { $0 + 1 }
     }

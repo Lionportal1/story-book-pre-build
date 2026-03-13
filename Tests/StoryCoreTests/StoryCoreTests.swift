@@ -105,6 +105,29 @@ final class StoryCoreTests: XCTestCase {
         XCTAssertTrue(document.canSelectPreviousScene)
     }
 
+    func testFilteringChaptersAndScenesMatchesTitlesWithoutBreakingStructureContext() {
+        let document = StoryProjectDocument()
+        let firstChapterID = tryUnwrap(document.orderedChapters.first?.id)
+        document.renameChapter(firstChapterID, title: "Opening Act")
+        let firstSceneID = tryUnwrap(document.orderedScenes(in: firstChapterID).first?.id)
+        document.renameScene(firstSceneID, title: "Storm Arrival")
+
+        document.addChapter()
+        let secondChapterID = tryUnwrap(document.orderedChapters.last?.id)
+        document.renameChapter(secondChapterID, title: "Aftermath")
+        let secondSceneID = tryUnwrap(document.orderedScenes(in: secondChapterID).first?.id)
+        document.renameScene(secondSceneID, title: "Quiet Morning")
+
+        XCTAssertEqual(document.filteredChapters(matching: "storm").map(\.title), ["Opening Act"])
+        XCTAssertEqual(document.filteredScenes(in: firstChapterID, matching: "storm").map(\.title), ["Storm Arrival"])
+
+        XCTAssertEqual(document.filteredChapters(matching: "after").map(\.title), ["Aftermath"])
+        XCTAssertEqual(document.filteredScenes(in: secondChapterID, matching: "after").map(\.title), ["Quiet Morning"])
+
+        XCTAssertEqual(document.filteredChapters(matching: "").count, 2)
+        XCTAssertEqual(document.filteredScenes(in: firstChapterID, matching: "").count, 1)
+    }
+
     func testDocxExportCreatesWordDocumentThatRoundTripsToPlainText() throws {
         var project = StoryProject.starterProject(title: "Harbor Lights")
         if let starterSceneID = project.scenes.first?.id {

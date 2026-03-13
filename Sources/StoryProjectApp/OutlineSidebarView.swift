@@ -3,27 +3,54 @@ import SwiftUI
 
 struct OutlineSidebarView: View {
     @ObservedObject var document: StoryProjectDocument
+    @State private var filterText = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Outline")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+
+                    TextField("Filter chapters and scenes", text: $filterText)
+                        .textFieldStyle(.plain)
+
+                    if filterText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false {
+                        Button {
+                            filterText = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(Color(nsColor: .textBackgroundColor))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+            }
+
             VStack(alignment: .leading, spacing: 8) {
                 sectionHeader(title: "Chapters") {
                     document.addChapter()
                 }
 
                 List {
-                    ForEach(document.orderedChapters) { chapter in
-                        ChapterRow(
-                            chapter: chapter,
-                            isSelected: document.selectedChapterID == chapter.id,
-                            sceneCount: document.orderedScenes(in: chapter.id).count,
-                            unresolvedCommentCount: document.unresolvedCommentCount(forChapter: chapter.id),
-                            onSelect: { document.selectChapter(chapter.id) },
-                            onRename: { document.renameChapter(chapter.id, title: $0) },
-                            onDelete: { document.deleteChapter(chapter.id) }
-                        )
+                    if isFiltering {
+                        ForEach(filteredChapters) { chapter in
+                            chapterRow(for: chapter)
+                        }
+                    } else {
+                        ForEach(filteredChapters) { chapter in
+                            chapterRow(for: chapter)
+                        }
+                        .onMove(perform: document.moveChapters)
                     }
-                    .onMove(perform: document.moveChapters)
                 }
                 .listStyle(.plain)
             }
@@ -39,18 +66,17 @@ struct OutlineSidebarView: View {
 
                 if let chapter = document.selectedChapter() {
                     List {
-                        ForEach(document.orderedScenes(in: chapter.id)) { scene in
-                            SceneRow(
-                                scene: scene,
-                                isSelected: document.selectedSceneID == scene.id,
-                                unresolvedCommentCount: document.unresolvedCommentCount(for: scene.id),
-                                onSelect: { document.selectScene(scene.id) },
-                                onRename: { document.renameScene(scene.id, title: $0) },
-                                onDelete: { document.deleteScene(scene.id) }
-                            )
-                        }
-                        .onMove { offsets, destination in
-                            document.moveScenes(in: chapter.id, fromOffsets: offsets, toOffset: destination)
+                        if isFiltering {
+                            ForEach(filteredScenes(for: chapter.id)) { scene in
+                                sceneRow(for: scene)
+                            }
+                        } else {
+                            ForEach(filteredScenes(for: chapter.id)) { scene in
+                                sceneRow(for: scene)
+                            }
+                            .onMove { offsets, destination in
+                                document.moveScenes(in: chapter.id, fromOffsets: offsets, toOffset: destination)
+                            }
                         }
                     }
                     .listStyle(.plain)
@@ -61,6 +87,41 @@ struct OutlineSidebarView: View {
         }
         .padding(16)
         .background(Color(nsColor: .underPageBackgroundColor))
+    }
+
+    private var isFiltering: Bool {
+        filterText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    }
+
+    private var filteredChapters: [Chapter] {
+        document.filteredChapters(matching: filterText)
+    }
+
+    private func filteredScenes(for chapterID: UUID) -> [StoryCore.Scene] {
+        document.filteredScenes(in: chapterID, matching: filterText)
+    }
+
+    private func chapterRow(for chapter: Chapter) -> some View {
+        ChapterRow(
+            chapter: chapter,
+            isSelected: document.selectedChapterID == chapter.id,
+            sceneCount: document.orderedScenes(in: chapter.id).count,
+            unresolvedCommentCount: document.unresolvedCommentCount(forChapter: chapter.id),
+            onSelect: { document.selectChapter(chapter.id) },
+            onRename: { document.renameChapter(chapter.id, title: $0) },
+            onDelete: { document.deleteChapter(chapter.id) }
+        )
+    }
+
+    private func sceneRow(for scene: StoryCore.Scene) -> some View {
+        SceneRow(
+            scene: scene,
+            isSelected: document.selectedSceneID == scene.id,
+            unresolvedCommentCount: document.unresolvedCommentCount(for: scene.id),
+            onSelect: { document.selectScene(scene.id) },
+            onRename: { document.renameScene(scene.id, title: $0) },
+            onDelete: { document.deleteScene(scene.id) }
+        )
     }
 
     private func sectionHeader(title: String, action: @escaping () -> Void) -> some View {
