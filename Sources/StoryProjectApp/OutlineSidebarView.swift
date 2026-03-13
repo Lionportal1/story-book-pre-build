@@ -17,6 +17,7 @@ struct OutlineSidebarView: View {
                             chapter: chapter,
                             isSelected: document.selectedChapterID == chapter.id,
                             sceneCount: document.orderedScenes(in: chapter.id).count,
+                            unresolvedCommentCount: document.unresolvedCommentCount(forChapter: chapter.id),
                             onSelect: { document.selectChapter(chapter.id) },
                             onRename: { document.renameChapter(chapter.id, title: $0) },
                             onDelete: { document.deleteChapter(chapter.id) }
@@ -42,6 +43,7 @@ struct OutlineSidebarView: View {
                             SceneRow(
                                 scene: scene,
                                 isSelected: document.selectedSceneID == scene.id,
+                                unresolvedCommentCount: document.unresolvedCommentCount(for: scene.id),
                                 onSelect: { document.selectScene(scene.id) },
                                 onRename: { document.renameScene(scene.id, title: $0) },
                                 onDelete: { document.deleteScene(scene.id) }
@@ -89,9 +91,10 @@ private struct ChapterRow: View {
     let chapter: Chapter
     let isSelected: Bool
     let sceneCount: Int
-    let onSelect: @Sendable () -> Void
-    let onRename: @Sendable (String) -> Void
-    let onDelete: @Sendable () -> Void
+    let unresolvedCommentCount: Int
+    let onSelect: @MainActor @Sendable () -> Void
+    let onRename: @MainActor @Sendable (String) -> Void
+    let onDelete: @MainActor @Sendable () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
@@ -110,6 +113,10 @@ private struct ChapterRow: View {
 
             Spacer()
 
+            if unresolvedCommentCount > 0 {
+                countBadge(unresolvedCommentCount)
+            }
+
             Button(action: onDelete) {
                 Image(systemName: "trash")
             }
@@ -122,14 +129,25 @@ private struct ChapterRow: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: onSelect)
     }
+
+    private func countBadge(_ count: Int) -> some View {
+        Text(count.formatted())
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(.orange)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 4)
+            .background(Color.orange.opacity(0.12))
+            .clipShape(Capsule())
+    }
 }
 
 private struct SceneRow: View {
     let scene: StoryCore.Scene
     let isSelected: Bool
-    let onSelect: @Sendable () -> Void
-    let onRename: @Sendable (String) -> Void
-    let onDelete: @Sendable () -> Void
+    let unresolvedCommentCount: Int
+    let onSelect: @MainActor @Sendable () -> Void
+    let onRename: @MainActor @Sendable (String) -> Void
+    let onDelete: @MainActor @Sendable () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
@@ -144,6 +162,16 @@ private struct SceneRow: View {
             .textFieldStyle(.plain)
 
             Spacer()
+
+            if unresolvedCommentCount > 0 {
+                Text(unresolvedCommentCount.formatted())
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.orange)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(Color.orange.opacity(0.12))
+                    .clipShape(Capsule())
+            }
 
             Button(action: onDelete) {
                 Image(systemName: "trash")

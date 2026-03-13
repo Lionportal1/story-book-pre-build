@@ -12,6 +12,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 - Initial macOS novel-writing alpha scaffold
 - Local-first `.storyproject` package format
 - Rich text scene editor with chapter and scene organization
+- Scene reassignment between chapters with revision note badges in the outline
 - Scene revision statuses, private comments, and `.docx` export
 - Automated tests for persistence, mutations, and export
 - Basic GitHub Actions CI for build and test

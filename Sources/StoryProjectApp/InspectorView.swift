@@ -14,6 +14,24 @@ struct InspectorView: View {
                             .font(.headline)
 
                         VStack(alignment: .leading, spacing: 8) {
+                            Text("Chapter")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+
+                            Picker(
+                                "Chapter",
+                                selection: Binding(
+                                    get: { scene.chapterId },
+                                    set: { document.moveScene(scene.id, toChapter: $0) }
+                                )
+                            ) {
+                                ForEach(document.orderedChapters) { chapter in
+                                    Text(chapter.title).tag(chapter.id)
+                                }
+                            }
+                        }
+
+                        VStack(alignment: .leading, spacing: 8) {
                             Text("Status")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
@@ -35,9 +53,19 @@ struct InspectorView: View {
                         Divider()
 
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("Private comments")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
+                            HStack {
+                                Text("Private comments")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+
+                                Spacer()
+
+                                if document.commentCount(for: scene.id) > 0 {
+                                    Text("\(document.unresolvedCommentCount(for: scene.id)) open / \(document.commentCount(for: scene.id)) total")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
 
                             TextEditor(text: $draftComment)
                                 .font(.body)

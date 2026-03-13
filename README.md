@@ -6,6 +6,7 @@ Story Project is a macOS-first, local-first writing app for novelists. The curre
 
 - Custom `.storyproject` document package format
 - Single-project novel workflow with chapters and scenes
+- Scene reassignment between chapters for structural revisions
 - Rich text drafting backed by `NSTextView`
 - Scene revision statuses and private scene comments
 - Autosave through SwiftUI document architecture

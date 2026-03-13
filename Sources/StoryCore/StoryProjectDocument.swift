@@ -9,6 +9,10 @@ public final class StoryProjectDocument: ReferenceFileDocument, ObservableObject
         [.storyProject]
     }
 
+    public static var writableContentTypes: [UTType] {
+        [.storyProject]
+    }
+
     @Published public private(set) var project: StoryProject
     @Published public var selectedChapterID: UUID?
     @Published public var selectedSceneID: UUID?
@@ -76,6 +80,19 @@ public final class StoryProjectDocument: ReferenceFileDocument, ObservableObject
                 }
                 return lhs.createdAt < rhs.createdAt
             }
+    }
+
+    public func commentCount(for sceneID: UUID) -> Int {
+        project.comments.filter { $0.sceneId == sceneID }.count
+    }
+
+    public func unresolvedCommentCount(for sceneID: UUID) -> Int {
+        project.comments.filter { $0.sceneId == sceneID && $0.isResolved == false }.count
+    }
+
+    public func unresolvedCommentCount(forChapter chapterID: UUID) -> Int {
+        let sceneIDs = Set(project.scenes.filter { $0.chapterId == chapterID }.map(\.id))
+        return project.comments.filter { sceneIDs.contains($0.sceneId) && $0.isResolved == false }.count
     }
 
     public func selectChapter(_ chapterID: UUID) {
@@ -192,6 +209,24 @@ public final class StoryProjectDocument: ReferenceFileDocument, ObservableObject
                     updated.scenes[existingIndex] = scene
                 }
             }
+        }
+    }
+
+    public func moveScene(_ sceneID: UUID, toChapter destinationChapterID: UUID) {
+        mutate { updated in
+            guard let index = updated.scenes.firstIndex(where: { $0.id == sceneID }) else {
+                return
+            }
+
+            let currentChapterID = updated.scenes[index].chapterId
+            guard currentChapterID != destinationChapterID else {
+                return
+            }
+
+            updated.scenes[index].chapterId = destinationChapterID
+            updated.scenes[index].order = updated.orderedScenes(in: destinationChapterID).count
+            selectedChapterID = destinationChapterID
+            selectedSceneID = sceneID
         }
     }
 

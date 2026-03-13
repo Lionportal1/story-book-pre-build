@@ -60,6 +60,26 @@ final class StoryCoreTests: XCTestCase {
         XCTAssertFalse(document.project.scenes.contains(where: { $0.id == selectedSceneID }))
     }
 
+    func testMovingSceneToAnotherChapterPreservesCommentsAndUpdatesCounts() {
+        let document = StoryProjectDocument()
+        document.addChapter()
+
+        let sourceChapterID = tryUnwrap(document.orderedChapters.first?.id)
+        let destinationChapterID = tryUnwrap(document.orderedChapters.last?.id)
+        let sceneID = tryUnwrap(document.orderedScenes(in: sourceChapterID).first?.id)
+
+        document.addComment(to: sceneID, body: "Move this beat later in the act.")
+        XCTAssertEqual(document.unresolvedCommentCount(forChapter: sourceChapterID), 1)
+
+        document.moveScene(sceneID, toChapter: destinationChapterID)
+
+        XCTAssertEqual(document.selectedChapterID, destinationChapterID)
+        XCTAssertEqual(document.project.scene(with: sceneID)?.chapterId, destinationChapterID)
+        XCTAssertEqual(document.comments(for: sceneID).count, 1)
+        XCTAssertEqual(document.unresolvedCommentCount(forChapter: sourceChapterID), 0)
+        XCTAssertEqual(document.unresolvedCommentCount(forChapter: destinationChapterID), 1)
+    }
+
     func testDocxExportCreatesWordDocumentThatRoundTripsToPlainText() throws {
         var project = StoryProject.starterProject(title: "Harbor Lights")
         if let starterSceneID = project.scenes.first?.id {
