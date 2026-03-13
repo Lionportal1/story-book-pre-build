@@ -259,6 +259,78 @@ public final class StoryProjectDocument: ReferenceFileDocument, ObservableObject
         }
     }
 
+    public func duplicateScene(_ sceneID: UUID) -> UUID? {
+        mutate { updated in
+            guard let sourceScene = updated.scene(with: sceneID) else {
+                return nil
+            }
+
+            makeRoomForInsertedScene(after: sourceScene, in: &updated)
+
+            let newScene = Scene(
+                chapterId: sourceScene.chapterId,
+                title: insertedSceneTitle(after: sourceScene),
+                order: sourceScene.order + 1,
+                status: .drafting
+            )
+
+            updated.scenes.append(newScene)
+            updated.setBody(updated.body(for: sceneID), for: newScene.id)
+            selectedChapterID = sourceScene.chapterId
+            selectedSceneID = newScene.id
+            return newScene.id
+        }
+    }
+
+    public func canSplitScene(_ sceneID: UUID, at splitLocation: Int) -> Bool {
+        guard project.scene(with: sceneID) != nil else {
+            return false
+        }
+
+        let bodyLength = project.body(for: sceneID).length
+        return bodyLength > 0 && splitLocation > 0 && splitLocation < bodyLength
+    }
+
+    public func splitScene(_ sceneID: UUID, at splitLocation: Int) -> UUID? {
+        guard canSplitScene(sceneID, at: splitLocation) else {
+            return nil
+        }
+
+        return mutate { updated in
+            guard let sourceScene = updated.scene(with: sceneID) else {
+                return nil
+            }
+
+            let sourceBody = updated.body(for: sceneID)
+            guard splitLocation > 0, splitLocation < sourceBody.length else {
+                return nil
+            }
+
+            let prefix = sourceBody.attributedSubstring(
+                from: NSRange(location: 0, length: splitLocation)
+            )
+            let suffix = sourceBody.attributedSubstring(
+                from: NSRange(location: splitLocation, length: sourceBody.length - splitLocation)
+            )
+
+            makeRoomForInsertedScene(after: sourceScene, in: &updated)
+
+            let newScene = Scene(
+                chapterId: sourceScene.chapterId,
+                title: insertedSceneTitle(after: sourceScene),
+                order: sourceScene.order + 1,
+                status: .drafting
+            )
+
+            updated.setBody(prefix, for: sceneID)
+            updated.scenes.append(newScene)
+            updated.setBody(suffix, for: newScene.id)
+            selectedChapterID = sourceScene.chapterId
+            selectedSceneID = newScene.id
+            return newScene.id
+        }
+    }
+
     public func renameScene(_ sceneID: UUID, title: String) {
         mutate { updated in
             guard let index = updated.scenes.firstIndex(where: { $0.id == sceneID }) else {
@@ -352,12 +424,30 @@ public final class StoryProjectDocument: ReferenceFileDocument, ObservableObject
         }
     }
 
-    private func mutate(_ update: (inout StoryProject) -> Void) {
+    @discardableResult
+    private func mutate<Result>(_ update: (inout StoryProject) -> Result) -> Result {
         var updated = project
-        update(&updated)
+        let result = update(&updated)
         updated.ensureConsistency()
         project = updated
         reconcileSelection()
+        return result
+    }
+
+    private func makeRoomForInsertedScene(after sourceScene: Scene, in project: inout StoryProject) {
+        for index in project.scenes.indices {
+            guard project.scenes[index].chapterId == sourceScene.chapterId else {
+                continue
+            }
+
+            if project.scenes[index].order > sourceScene.order {
+                project.scenes[index].order += 1
+            }
+        }
+    }
+
+    private func insertedSceneTitle(after sourceScene: Scene) -> String {
+        "Scene \(sourceScene.order + 2)"
     }
 
     private func reconcileSelection() {

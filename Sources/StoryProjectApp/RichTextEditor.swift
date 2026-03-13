@@ -5,6 +5,9 @@ import SwiftUI
 @MainActor
 final class RichTextEditingContext: ObservableObject {
     weak var textView: NSTextView?
+    @Published private(set) var selectedRange = NSRange(location: 0, length: 0)
+
+    private var pendingSelectionRange: NSRange?
 
     func toggleBold() {
         toggleTrait(.boldFontMask)
@@ -23,6 +26,15 @@ final class RichTextEditingContext: ObservableObject {
         default:
             textView?.alignLeft(nil)
         }
+    }
+
+    func bind(_ textView: NSTextView) {
+        self.textView = textView
+        selectedRange = textView.selectedRange()
+    }
+
+    func requestSelection(_ range: NSRange) {
+        pendingSelectionRange = range
     }
 
     private func toggleTrait(_ trait: NSFontTraitMask) {
@@ -64,6 +76,23 @@ final class RichTextEditingContext: ObservableObject {
 
         return converted
     }
+
+    func applyPendingSelectionIfNeeded() {
+        guard let textView, let pendingSelectionRange else {
+            return
+        }
+
+        let textLength = textView.attributedString().length
+        let clampedLocation = max(0, min(pendingSelectionRange.location, textLength))
+        let clampedLength = max(0, min(pendingSelectionRange.length, textLength - clampedLocation))
+        let clampedRange = NSRange(location: clampedLocation, length: clampedLength)
+
+        textView.window?.makeFirstResponder(textView)
+        textView.setSelectedRange(clampedRange)
+        textView.scrollRangeToVisible(clampedRange)
+        selectedRange = clampedRange
+        self.pendingSelectionRange = nil
+    }
 }
 
 struct RichTextEditor: NSViewRepresentable {
@@ -71,7 +100,7 @@ struct RichTextEditor: NSViewRepresentable {
     @ObservedObject var context: RichTextEditingContext
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(attributedText: $attributedText)
+        Coordinator(attributedText: $attributedText, context: context)
     }
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -98,7 +127,8 @@ struct RichTextEditor: NSViewRepresentable {
         textView.textStorage?.setAttributedString(attributedText)
 
         scrollView.documentView = textView
-        self.context.textView = textView
+        self.context.bind(textView)
+        self.context.applyPendingSelectionIfNeeded()
         return scrollView
     }
 
@@ -107,17 +137,20 @@ struct RichTextEditor: NSViewRepresentable {
             return
         }
 
-        self.context.textView = textView
+        self.context.bind(textView)
         if let storage = textView.textStorage, storage.isEqual(attributedText) == false {
             storage.setAttributedString(attributedText)
         }
+        self.context.applyPendingSelectionIfNeeded()
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         private var attributedText: Binding<NSAttributedString>
+        private let context: RichTextEditingContext
 
-        init(attributedText: Binding<NSAttributedString>) {
+        init(attributedText: Binding<NSAttributedString>, context: RichTextEditingContext) {
             self.attributedText = attributedText
+            self.context = context
         }
 
         func textDidChange(_ notification: Notification) {
@@ -126,6 +159,14 @@ struct RichTextEditor: NSViewRepresentable {
             }
 
             attributedText.wrappedValue = NSAttributedString(attributedString: textView.attributedString())
+        }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard let textView = notification.object as? NSTextView else {
+                return
+            }
+
+            context.bind(textView)
         }
     }
 }

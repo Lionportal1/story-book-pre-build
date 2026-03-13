@@ -16,5 +16,6 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 - Scene revision statuses, private comments, and `.docx` export
 - Toolbar and command-menu scene navigation plus quick chapter/scene creation
 - Outline filtering for faster chapter and scene lookup in long manuscripts
+- Scene duplication and split-at-caret workflow for fast drafting revisions
 - Automated tests for persistence, mutations, and export
 - Basic GitHub Actions CI for build and test
