@@ -46,6 +46,14 @@ public final class StoryProjectDocument: ReferenceFileDocument, ObservableObject
         project.orderedChapters
     }
 
+    public var orderedScenesAcrossProject: [Scene] {
+        orderedChapters.flatMap { project.orderedScenes(in: $0.id) }
+    }
+
+    public var totalSceneCount: Int {
+        orderedScenesAcrossProject.count
+    }
+
     public func selectedChapter() -> Chapter? {
         if let selectedChapterID, let chapter = project.chapter(with: selectedChapterID) {
             return chapter
@@ -65,6 +73,24 @@ public final class StoryProjectDocument: ReferenceFileDocument, ObservableObject
 
     public func orderedScenes(in chapterID: UUID) -> [Scene] {
         project.orderedScenes(in: chapterID)
+    }
+
+    public func scenePosition(for sceneID: UUID) -> Int? {
+        orderedScenesAcrossProject.firstIndex(where: { $0.id == sceneID }).map { $0 + 1 }
+    }
+
+    public var canSelectPreviousScene: Bool {
+        guard let selectedSceneID, let index = orderedScenesAcrossProject.firstIndex(where: { $0.id == selectedSceneID }) else {
+            return false
+        }
+        return index > 0
+    }
+
+    public var canSelectNextScene: Bool {
+        guard let selectedSceneID, let index = orderedScenesAcrossProject.firstIndex(where: { $0.id == selectedSceneID }) else {
+            return false
+        }
+        return index < orderedScenesAcrossProject.count - 1
     }
 
     public func body(for sceneID: UUID) -> NSAttributedString {
@@ -106,6 +132,26 @@ public final class StoryProjectDocument: ReferenceFileDocument, ObservableObject
     public func selectScene(_ sceneID: UUID) {
         selectedSceneID = sceneID
         selectedChapterID = project.scene(with: sceneID)?.chapterId
+    }
+
+    public func selectPreviousScene() {
+        guard let selectedSceneID,
+              let index = orderedScenesAcrossProject.firstIndex(where: { $0.id == selectedSceneID }),
+              index > 0 else {
+            return
+        }
+
+        selectScene(orderedScenesAcrossProject[index - 1].id)
+    }
+
+    public func selectNextScene() {
+        guard let selectedSceneID,
+              let index = orderedScenesAcrossProject.firstIndex(where: { $0.id == selectedSceneID }),
+              index < orderedScenesAcrossProject.count - 1 else {
+            return
+        }
+
+        selectScene(orderedScenesAcrossProject[index + 1].id)
     }
 
     public func updateProjectTitle(_ title: String) {
@@ -175,6 +221,14 @@ public final class StoryProjectDocument: ReferenceFileDocument, ObservableObject
             updated.ensureConsistency()
             selectedChapterID = chapterID
             selectedSceneID = scene.id
+        }
+    }
+
+    public func addSceneToSelectedChapter() {
+        if let selectedChapterID {
+            addScene(to: selectedChapterID)
+        } else if let firstChapterID = orderedChapters.first?.id {
+            addScene(to: firstChapterID)
         }
     }
 

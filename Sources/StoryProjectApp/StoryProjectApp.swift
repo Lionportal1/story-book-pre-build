@@ -7,6 +7,10 @@ struct StoryProjectApp: App {
         DocumentGroup(newDocument: { StoryProjectDocument() }) { file in
             EditorContainerView(document: file.document)
                 .frame(minWidth: 1180, minHeight: 760)
+                .focusedSceneObject(file.document)
+        }
+        .commands {
+            StoryProjectCommands()
         }
     }
 }

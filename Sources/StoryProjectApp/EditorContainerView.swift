@@ -65,6 +65,38 @@ struct EditorContainerView: View {
 
             Spacer()
 
+            if let selectedScene = document.selectedScene(),
+               let position = document.scenePosition(for: selectedScene.id) {
+                Text("Scene \(position) of \(document.totalSceneCount)")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.trailing, 8)
+            }
+
+            HStack(spacing: 8) {
+                Button(action: { document.selectPreviousScene() }) {
+                    Image(systemName: "chevron.left")
+                }
+                .disabled(document.canSelectPreviousScene == false)
+
+                Button(action: { document.selectNextScene() }) {
+                    Image(systemName: "chevron.right")
+                }
+                .disabled(document.canSelectNextScene == false)
+
+                Divider()
+                    .frame(height: 18)
+
+                Button("New Chapter") {
+                    document.addChapter()
+                }
+
+                Button("New Scene") {
+                    document.addSceneToSelectedChapter()
+                }
+            }
+            .buttonStyle(.bordered)
+
             Button("Export .docx", action: exportDocument)
                 .buttonStyle(.borderedProminent)
         }
